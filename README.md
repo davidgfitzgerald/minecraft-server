@@ -130,7 +130,11 @@ just status          # container status        just players   # who's online
 just tunnel          # public address          just logs      # follow all logs
 just backup          # consistent world snapshot (auto-rotates oldest)
 just doctor          # one-shot health report   just map       # render the overworld → world-map.png
+just tp Steve Alex   # teleport a player to a player or "x y z" (tp-mount brings the horse too)
 ```
+
+Personal per-machine helpers can live in `scripts/.local.just` — it's gitignored and
+auto-imported when present, so they show up in `just --list` without touching the shared repo.
 
 Timestamps everywhere are **UK time** (`TZ=Europe/London`), matching Discord and the graphs.
 `just up`/`down`/`restart` prompt for a `#server-status` message (Enter for a default); the
