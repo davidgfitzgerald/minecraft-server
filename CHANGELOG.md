@@ -16,6 +16,41 @@ _Nothing yet._
 
 ---
 
+## 2026.07.03
+
+The "doctor gets a bedside manner" release: Discord's `!doctor` grows from a
+one-liner into a proper digest with a last-hour glance, teleporting (even on
+horseback) lands in the Justfile, and `/coords` can no longer hand you someone
+else's position.
+
+### Added
+
+- **Discord `!doctor` / `/doctor` is now a digest-style report** (`doctor.sh
+  --discord`): traffic-light status, uptime, who's online by name, CPU/RAM
+  sparklines for the last hour (from the monitor's CSVs), joins/leaves, tunnel
+  blips, crashes since boot, last backup, and disk split into host-filesystem
+  vs world+backups so a full Mac and a bloated world are distinguishable.
+  In-game `!doctor` keeps the compact `--brief` one-liner.
+- **`just tp` and `just tp-mount`** — teleport a player to coords or to another
+  player. `tp-mount` teleports the *horse* (rider comes along as a passenger),
+  so mounted players arrive still in the saddle instead of being dismounted.
+- **`/help`** as a Discord alias of `/commands`, and the command list now has an
+  "in-game only" section so Discord users learn `!sleep` exists.
+- **Optional per-machine Justfile recipes** — `scripts/.local.just` is imported
+  if present and gitignored, for personal helpers that don't belong in the repo.
+
+### Fixed
+
+- **`/coords` could report the *previous* player's position.** `docker logs
+  --since` was stamped at second granularity, so two queries in the same
+  wall-clock second shared a log window and the second player inherited the
+  first's `querytarget` reply. Stamps are now microsecond-precision and the
+  parser takes the last match in the window, not the first.
+- **Map labels now include Y** — player markers read `name (x,y,z)` instead of
+  `name (x,z)`.
+
+---
+
 ## 2026.06.30.1
 
 The "`/restart` you can actually use" release. The manual restart command no longer
