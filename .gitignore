@@ -7,6 +7,9 @@
 # ── Local Claude Code overrides (permissions, etc.) ──
 .claude/settings.local.json
 
+# ── Per-machine local just recipes (personal helpers, not part of the shared repo) ──
+scripts/.local.just
+
 # ── Runtime data: world saves, backups, logs, monitoring CSVs, scratch DBs ──
 bedrock-data/
 

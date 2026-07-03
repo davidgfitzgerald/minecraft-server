@@ -43,7 +43,12 @@ def _logs_since(since: str) -> str:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    # MICROSECOND precision matters: docker logs --since is filtered against this, and a
+    # plain second-granular stamp makes each query's window also swallow the PREVIOUS
+    # player's querytarget reply when both are queried in the same wall-clock second — so a
+    # player would inherit the coordinates of whoever was queried just before them. A
+    # sub-second stamp (supported by docker 20.10+) starts the window after the prior reply.
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")
 
 
 def online_names() -> list:
@@ -81,16 +86,20 @@ def position_of(name: str):
         return None
     time.sleep(0.6)
     blob = _logs_since(since)
-    pm = re.search(
+    # take the LAST match, not the first: our own reply is the most recent line in the
+    # window (we just sent the query and nothing else queries between), so even if a stale
+    # reply slipped into the window we still pick ours. Pairs with the sub-second _now().
+    pms = re.findall(
         r'"position"\s*:\s*\{\s*"x"\s*:\s*(-?\d+(?:\.\d+)?)\s*,'
         r'\s*"y"\s*:\s*(-?\d+(?:\.\d+)?)\s*,\s*"z"\s*:\s*(-?\d+(?:\.\d+)?)',
         blob,
     )
-    if not pm:
+    if not pms:
         return None
-    dm = re.search(r'"dimension"\s*:\s*(\d+)', blob)
-    dim = int(dm.group(1)) if dm else 0
-    pos = [float(pm.group(1)), float(pm.group(2)), float(pm.group(3))]
+    dms = re.findall(r'"dimension"\s*:\s*(\d+)', blob)
+    dim = int(dms[-1]) if dms else 0
+    x, y, z = pms[-1]
+    pos = [float(x), float(y), float(z)]
     return dim, pos
 
 

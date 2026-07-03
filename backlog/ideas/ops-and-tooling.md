@@ -17,3 +17,15 @@ Raw brainstorm. Promote any to `../pending/` to commit to building it.
     observed peak player count and crash history.
 50. **Self-test on boot** — after `just up`, automatically run a synthetic join probe +
     webhook ping and report "all systems go" (or what failed) to `#server-status`.
+51. **Hot-swappable chat commands (host-driven catalog)** — today a new in-game `!command`
+    means editing the chat-bridge pack (`main.js`), which only loads on a server restart —
+    blocked while players are online. Make the pack a thin, stable dispatcher that forwards
+    unrecognized `!commands` to the host (the `CHATCMD` log→`notify.sh`→`tellraw` channel
+    already exists for `!backup`/`!doctor`/`!map`/`!mail`), so most new command *logic* lives
+    host-side and never needs a pack reload. For `!commands` to show the current list without
+    a round-trip per call, have the host **push** the catalog into the pack on watcher start
+    (`scriptevent chatbridge:catalog <json>` → cached in the pack, printed locally/instantly).
+    Native commands needing the live player object (`coords`, `sleep`, `players`) stay in the
+    pack. Bonus: collapses the command list's current 3-way duplication (pack `COMMANDS`,
+    `chat-bot.py` `COMMAND_CATALOG`, README table) into one source of truth. Still needs one
+    final pack restart to install the dispatcher, then future command changes are hot edits.

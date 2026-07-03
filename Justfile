@@ -12,6 +12,10 @@ world := env_var_or_default("LEVEL_NAME", "world")
 # message), and clears it. (bedrock-data/ is gitignored.)
 maint_flag := "bedrock-data/.maintenance"
 
+# optional per-machine recipes — personal helpers that aren't part of the shared repo
+# (gitignored; absent in fresh clones, so this import is optional and silently skipped).
+import? 'scripts/.local.just'
+
 # show all recipes
 default:
     @just --list
@@ -263,6 +267,31 @@ tell PLAYER +MSG:
     set -uo pipefail
     docker exec bedrock send-command "tell {{PLAYER}} {{MSG}}" >/dev/null 2>&1 \
       && echo "→ whispered to {{PLAYER}}: {{MSG}}" \
+      || { echo "❌ server not reachable — is it up? try: just status"; exit 1; }
+
+# teleport a player to coords or to another player (vanilla tp — dismounts riders; use
+# tp-mount to bring the horse along).  TARGET = "x y z" or a gamertag.
+#   just tp Steve -527 15 643      # to coords
+#   just tp Steve Alex             # to a player
+tp PLAYER +TARGET:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    docker exec bedrock send-command 'tp "{{PLAYER}}" {{TARGET}}' >/dev/null 2>&1 \
+      && echo "→ ✨ sent {{PLAYER}} to {{TARGET}}" \
+      || { echo "❌ server not reachable — is it up? try: just status"; exit 1; }
+
+# teleport a MOUNTED player + their horse to another player or coords. The trick: tp the
+# HORSE (the rider comes along as a passenger) — tp'ing the player alone dismounts them. We
+# grab the single nearest horse within 3 blocks of the rider, which while mounted is the one
+# they're sitting on.  TARGET = a gamertag (uses their live position) or "x y z".
+#   just tp-mount Steve Alex               # ride to a player
+#   just tp-mount Steve -527 15 643        # ride to coords
+# On a donkey/mule/camel instead? swap type=horse for type=donkey / mule / camel.
+tp-mount RIDER +TARGET:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    docker exec bedrock send-command 'execute as {{RIDER}} at @s run tp @e[type=horse,r=3,c=1] {{TARGET}}' >/dev/null 2>&1 \
+      && echo "→ 🐴 sent {{RIDER}} (+ horse) to {{TARGET}}" \
       || { echo "❌ server not reachable — is it up? try: just status"; exit 1; }
 
 # print the public playit tunnel address

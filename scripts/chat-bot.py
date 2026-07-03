@@ -261,10 +261,10 @@ def _restart_request(who: str, reason: str) -> str:
 
 def _doctor() -> str:
     try:
-        r = subprocess.run(["./scripts/doctor.sh", "--brief"], cwd=str(PROJECT_ROOT),
+        r = subprocess.run(["./scripts/doctor.sh", "--discord"], cwd=str(PROJECT_ROOT),
                            capture_output=True, text=True, timeout=30)
-        out = (r.stdout or "").strip().splitlines()
-        return "🩺 " + (out[-1] if out else "no output")
+        out = (r.stdout or "").strip()
+        return out or "🩺 no output"
     except Exception as e:
         print(f"chat-bot: doctor failed: {e}", flush=True)
         return "⚠️ Couldn't run the health check."
@@ -289,21 +289,29 @@ def _mail_add(to: str, frm: str, msg: str) -> str:
 # Each entry is (name, usage-suffix, description). Keep in sync with the slash definitions
 # below and with the in-game pack (bedrock-data/behavior_packs/chat-bridge/scripts/main.js).
 COMMAND_CATALOG = [
-    ("commands", "",                  "List these commands"),
+    ("commands", "",                  "List these commands (alias: help)"),
     ("players",  "",                  "See who's online right now (alias: online)"),
     ("coords",   " <player>",         "Show a player's coordinates"),
     ("map",      "",                  "Render the overworld map → #map"),
     ("backup",   "",                  "Take a consistent world backup (rate-limited)"),
-    ("doctor",   "",                  "Server health: players, CPU, memory, tunnel"),
+    ("doctor",   "",                  "Server health + a glance at the last hour"),
     ("restart",  " <reason>",         "Restart the server (warns players, rate-limited per person)"),
     ("mail",     " <player> <msg>",   "Leave mail for a player, delivered on their next join"),
     ("shrug",    "",                  "¯\\_(ツ)_/¯ — posts in Discord and in-game"),
 ]
 
+# Commands that exist ONLY in-game (the pack acts on the sender in-world, which Discord
+# can't) — listed by `/commands` so people know they exist, but not runnable from here.
+INGAME_ONLY_CATALOG = [
+    ("sleep", "", "Skip the night to morning (works even if others are AFK)"),
+]
+
 
 def format_commands() -> str:
     lines = [f"`/{n}{usage}` — {desc}" for n, usage, desc in COMMAND_CATALOG]
-    return "**Commands** (type `/` or `!`):\n" + "\n".join(lines)
+    ingame = [f"`!{n}{usage}` — {desc}" for n, usage, desc in INGAME_ONLY_CATALOG]
+    return ("**Commands** (type `/` or `!`):\n" + "\n".join(lines)
+            + "\n\n**In-game only** (type in Minecraft chat):\n" + "\n".join(ingame))
 
 
 def handle_command(content: str, author: str, author_id: int) -> str:
@@ -335,6 +343,8 @@ def handle_command(content: str, author: str, author_id: int) -> str:
         if len(args) < 2:
             return "Usage: `!mail <player> <message>`."
         return _mail_add(args[0], author, " ".join(args[1:]))
+    if name in (n for n, _u, _d in INGAME_ONLY_CATALOG):
+        return f"`!{name}` only works in-game — type it in Minecraft chat."
     return f"Unknown command `!{name}` — try `!commands`."
 
 
@@ -380,6 +390,10 @@ def main() -> None:
         # instant + local (no host work) → respond directly instead of defer/followup
         await interaction.response.send_message(format_commands())
 
+    @tree.command(name="help", description="List all available commands (alias of /commands)")
+    async def slash_help(interaction: discord.Interaction):
+        await interaction.response.send_message(format_commands())
+
     @tree.command(name="map", description="Render the overworld and post it to #map")
     async def slash_map(interaction: discord.Interaction):
         await _slash_run(interaction, _map_request, f"discord:{interaction.user.display_name}")
@@ -388,7 +402,7 @@ def main() -> None:
     async def slash_backup(interaction: discord.Interaction):
         await _slash_run(interaction, _backup_request, f"discord:{interaction.user.id}")
 
-    @tree.command(name="doctor", description="Server health: players, CPU, memory, tunnel")
+    @tree.command(name="doctor", description="Server health + a glance at the last hour")
     async def slash_doctor(interaction: discord.Interaction):
         await _slash_run(interaction, _doctor)
 

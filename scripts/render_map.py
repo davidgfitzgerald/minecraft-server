@@ -200,7 +200,7 @@ if PLAYERS:
     for p in sorted(pdata, key=lambda q: bool(q.get("online"))):
         if int(p.get("dim", 0)) != 0:
             continue  # this map is the overworld
-        px, _py, pz = p["pos"]
+        px, py, pz = p["pos"]
         online = bool(p.get("online"))
         dot = "#3ddc6b" if online else "#ec4040"   # green = online, red = offline
         if online:
@@ -211,7 +211,7 @@ if PLAYERS:
         dot_obst.append((px, pz))
         # label everyone we can name (anonymous DB records: dot only)
         if online or p.get("named"):
-            to_label.append((px, pz, f"{p.get('id', '?')} ({int(px)},{int(pz)})"))
+            to_label.append((px, pz, f"{p.get('id', '?')} ({int(px)},{int(py)},{int(pz)})"))
     # legend: dot colour is the whole story
     if n_on or n_off:
         ax.scatter([], [], s=110, c="#3ddc6b", ec="white", lw=1.3, label=f"online ({n_on})")

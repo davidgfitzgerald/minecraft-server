@@ -230,10 +230,13 @@ rate-limited to one per requester every `BACKUP_COOLDOWN` (default 10 min).
 
 ```bash
 just doctor            # full report: containers, health, restart counts, CPU/mem, disk, webhooks
-just doctor --brief    # one compact line (what !doctor / /doctor reply with)
+just doctor --brief    # one compact line (what the in-game !doctor replies with)
+just doctor --discord  # digest-style Markdown report with a last-hour glance (what Discord !doctor / /doctor reply with)
 ```
 
-Runnable from in-game (`!doctor`) and Discord (`!doctor` or `/doctor`) too.
+Runnable from in-game (`!doctor`, brief one-liner) and Discord (`!doctor` or `/doctor` —
+a digest-style report: traffic-light status, uptime, who's online, CPU/RAM sparklines for
+the last hour, joins/leaves, tunnel blips, crashes, disk and last backup).
 
 ### ♻️ Self-healing
 
@@ -266,17 +269,18 @@ player-specific commands take the target as an argument in Discord.
 
 | Command | Does | Notes |
 |---|---|---|
-| `!commands` | list available commands | |
+| `!commands` (alias `!help`) | list available commands | |
 | `!players` (alias `!online`) | list who's online right now | in-game reads the live player list; Discord queries the server |
 | `!coords [player]` | report a player's coordinates | pass the target in Discord |
 | `!backup` | trigger a world snapshot | rate-limited per requester (`BACKUP_COOLDOWN`) |
 | `!map` | render the overworld → `#map` | rate-limited per requester (`MAP_COOLDOWN`) |
-| `!doctor` | health report | replies with the `--brief` line |
+| `!doctor` | health report | in-game replies with the `--brief` one-liner; Discord gets a digest-style report with a last-hour glance |
 | `!restart <reason>` | restart the server (any time) | **Discord only** — reason required; warns online players (60s countdown) + logs who/why; rate-limited per requester (`RESTART_COOLDOWN`, default 10m) |
 | `!mail <player> <msg>` | leave in-game mail | delivered on the recipient's next join |
+| `!sleep` | skip the night to morning | **in-game only** — forces the skip even when players are AFK; only works after dusk; also clears storms |
 | `!shrug` | ¯\\\_(ツ)_/¯ | |
 
-Slash equivalents: `/players` (alias `/online`), `/map`, `/backup`, `/doctor`, `/restart`, `/coords`, `/mail`, `/shrug`.
+Slash equivalents: `/commands` (alias `/help`), `/players` (alias `/online`), `/map`, `/backup`, `/doctor`, `/restart`, `/coords`, `/mail`, `/shrug`.
 
 > `!restart` / `/restart` is **Discord-only by design** — a crashed server has no
 > in-game chat to type into, so the recovery command lives where it's reachable when
