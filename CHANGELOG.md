@@ -16,6 +16,27 @@ _Nothing yet._
 
 ---
 
+## 2026.07.03.1
+
+The "one tp to rule them all" release: `just tp` and `just tp-mount` merge into a
+single mount-aware `just tp` that works for anything rideable.
+
+### Changed
+
+- **`just tp` is now mount-aware; `just tp-mount` is gone.** Bedrock has no
+  "is riding" selector, so the new `scripts/tp.py` probes instead: it tp's the
+  single nearest entity within 2 blocks of the player (excluding players, drops,
+  projectiles) — while mounted, that's the mount, and tp'ing a mount carries its
+  rider. It then verifies the *player* arrived; if the tp'd entity was actually
+  an innocent bystander mob, it's sent back where it stood and the player gets a
+  plain tp. On foot with nothing nearby, the selector matches nothing and it
+  degrades straight to a plain tp. Works for horses, donkeys, mules, camels,
+  boats, minecarts, striders, pigs, llamas — no type whitelist to maintain.
+  Relative (`~`) coords skip the probe (arrival can't be verified) and do a
+  plain, dismounting tp.
+
+---
+
 ## 2026.07.03
 
 The "doctor gets a bedside manner" release: Discord's `!doctor` grows from a
