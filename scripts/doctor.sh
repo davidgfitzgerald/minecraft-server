@@ -121,6 +121,18 @@ if [ "$MODE" = discord ]; then
     $1 >= cut && $2 == "disconnected" { l++; last=$3 " left " substr($1, 12, 5) }
     END{ printf "%d joins / %d leaves", j, l; if (last != "") printf " · last: %s", last }')
 
+  # chat-command uses in the last hour (commands.csv: time,source,who,command — local
+  # time, like events.csv). Show the count plus the most recent few, WHO ran WHAT WHEN.
+  CMC="bedrock-data/monitoring/commands.csv"
+  cmds=$(cat "$CMC" "$CMC".* 2>/dev/null | awk -F, -v cut="$cut_loc" '
+    NF>=4 && $1 ~ /^20/ && $1 >= cut { n++; row[n]=substr($1, 12, 5) " " $3 " !" $4 }
+    END{
+      if (n < 1) { printf "none"; exit }
+      printf "%d — ", n
+      start=(n > 3 ? n - 2 : 1)
+      if (start > 1) printf "… "
+      for (i = start; i <= n; i++) printf "%s%s", (i > start ? " · " : ""), row[i] }')
+
   crashes=$(docker logs "$BED" 2>&1 | grep -c 'free(): invalid next size')
   lastbk=$(ls -t bedrock-data/backups 2>/dev/null | head -1 \
     | sed -nE 's/.*_[0-9]{4}([0-9]{2})([0-9]{2})-([0-9]{2})([0-9]{2})[0-9]{2}$/\2\/\1 \3:\4/p')
@@ -131,6 +143,7 @@ if [ "$MODE" = discord ]; then
   else printf '👥 players: **%s**\n' "$online"; fi
   printf '%s\n' "$hourly"
   printf '🚪 last hour: %s\n' "$ev"
+  printf '⌨️ commands (1h): %s\n' "$cmds"
   printf '💥 crashes since boot: %s · 🗄️ last backup %s\n' "$crashes" "${lastbk:-none}"
   printf '💾 host disk %s used (%s free) · world+backups %s\n' "$disk" "$dfree" "$worldsz"
   exit 0

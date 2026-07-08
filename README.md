@@ -240,7 +240,13 @@ just doctor --discord  # digest-style Markdown report with a last-hour glance (w
 
 Runnable from in-game (`!doctor`, brief one-liner) and Discord (`!doctor` or `/doctor` —
 a digest-style report: traffic-light status, uptime, who's online, CPU/RAM sparklines for
-the last hour, joins/leaves, tunnel blips, crashes, disk and last backup).
+the last hour, joins/leaves, tunnel blips, command usage, crashes, disk and last backup).
+
+Every chat-command use (in-game `!` or Discord `!`/`/`) is recorded to
+`bedrock-data/monitoring/commands.csv` (`time,source,who,command`) — Discord uses are
+appended by the chat bot, in-game uses are scraped from the pack's `CMDLOG` log lines by
+the monitor. The Discord doctor shows the last hour's uses and the daily digest shows a
+per-person "who ran what, when" breakdown for the day.
 
 ### ♻️ Self-healing
 

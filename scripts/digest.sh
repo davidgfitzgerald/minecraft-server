@@ -46,4 +46,29 @@ END{
   printf "🧠 RAM: now %.1fG · avg %.1fG · max %.1fG\n   %s\n", lm/1024, (msum/n)/1024, mmax/1024, spark(mem,n);
   printf "💥 crashes since boot: %d", crashes }' $he_files)
 
-publish_bus "$MSG" default "monitor,bar_chart"
+# who used which chat commands today (commands.csv: time,source,who,command — written by
+# chat-bot.py for Discord uses and by the monitor for in-game uses). Timestamps in that
+# file are LOCAL time (same caveat as events.csv), so filter by the local day, not $DAY.
+CM="bedrock-data/monitoring/commands.csv"
+DAY_LOC="$(date +%Y-%m-%d)"
+CMDS=$(cat "$CM" "$CM".* 2>/dev/null | awk -F, -v day="$DAY_LOC" '
+  NF>=4 && index($1,day)==1 {
+    n++
+    u=$3" ["$2"]"; c=$4
+    if (!(u in seen)) { seen[u]=1; order[++nu]=u }
+    k=u SUBSEP c
+    if (!(k in cnt)) cmds[u]=(u in cmds ? cmds[u] SUBSEP : "") c
+    cnt[k]++; last[k]=substr($1,12,5)
+  }
+  END{
+    if(n<1){ printf "⌨️ commands today: none"; exit }
+    printf "⌨️ commands today: %d", n
+    for(i=1;i<=nu;i++){
+      u=order[i]; m=split(cmds[u],cs,SUBSEP); line=""
+      for(j=1;j<=m;j++){ k=u SUBSEP cs[j]
+        line=line (j>1?", ":"") cs[j]" ×"cnt[k]" (last "last[k]")" }
+      printf "\n   %s: %s", u, line }
+  }')
+
+publish_bus "$MSG
+$CMDS" default "monitor,bar_chart"

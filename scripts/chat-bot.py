@@ -55,6 +55,10 @@ MAX_LEN = 256  # cap an injected message so a wall of text can't flood the game
 PREFIX = "!"  # chat-command prefix (shared with the in-game chat-bridge pack)
 JUST = shutil.which("just") or "/opt/homebrew/bin/just"
 MAILDIR = PROJECT_ROOT / "bedrock-data" / "mailbox"
+# command-usage audit, shared with the monitor (which appends the in-game rows by
+# scraping the pack's CMDLOG log lines). Read by the daily digest + Discord !doctor.
+CMDCSV = PROJECT_ROOT / "bedrock-data" / "monitoring" / "commands.csv"
+CMDCSV_HDR = "time,source,who,command"
 
 
 def load_env() -> dict:
@@ -98,6 +102,22 @@ def inject_to_minecraft(author: str, content: str) -> bool:
 
 def _sanitize_key(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]", "_", name) or "_"
+
+
+def log_command(who: str, name: str) -> None:
+    """Append one row to the shared command-usage audit (time,source,who,command).
+    Local time, matching events.csv / the in-game rows the monitor scrapes. Best-effort:
+    a full disk or missing bedrock-data must never break the command itself."""
+    try:
+        CMDCSV.parent.mkdir(parents=True, exist_ok=True)
+        new = not CMDCSV.exists()
+        who = re.sub(r"[,\r\n]", " ", who).strip() or "?"
+        with CMDCSV.open("a", encoding="utf-8") as f:
+            if new:
+                f.write(CMDCSV_HDR + "\n")
+            f.write(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')},discord,{who},{name}\n")
+    except Exception as e:
+        print(f"chat-bot: command log failed: {e}", flush=True)
 
 
 def _coords_online(safe: str):
@@ -318,6 +338,9 @@ def handle_command(content: str, author: str, author_id: int) -> str:
     parts = content[len(PREFIX):].split()
     name = parts[0].lower() if parts else ""
     args = parts[1:]
+    canon = {"help": "commands", "online": "players"}.get(name, name)
+    if canon in {n for n, _u, _d in COMMAND_CATALOG}:
+        log_command(author, canon)
     if name in ("commands", "help"):
         return format_commands()
     if name in ("players", "online"):
@@ -376,7 +399,8 @@ def main() -> None:
     # text commands use, so the two stay in sync and `!` keeps working everywhere. Host
     # work (map/backup/coords) can exceed Discord's 3s ack window, so we defer first and
     # follow up when it finishes.
-    async def _slash_run(interaction, fn, *args):
+    async def _slash_run(interaction, cmd_name, fn, *args):
+        log_command(interaction.user.display_name, cmd_name)
         await interaction.response.defer(thinking=True)
         try:
             reply = await client.loop.run_in_executor(None, fn, *args)
@@ -388,53 +412,55 @@ def main() -> None:
     @tree.command(name="commands", description="List all available commands")
     async def slash_commands(interaction: discord.Interaction):
         # instant + local (no host work) → respond directly instead of defer/followup
+        log_command(interaction.user.display_name, "commands")
         await interaction.response.send_message(format_commands())
 
     @tree.command(name="help", description="List all available commands (alias of /commands)")
     async def slash_help(interaction: discord.Interaction):
+        log_command(interaction.user.display_name, "commands")
         await interaction.response.send_message(format_commands())
 
     @tree.command(name="map", description="Render the overworld and post it to #map")
     async def slash_map(interaction: discord.Interaction):
-        await _slash_run(interaction, _map_request, f"discord:{interaction.user.display_name}")
+        await _slash_run(interaction, "map", _map_request, f"discord:{interaction.user.display_name}")
 
     @tree.command(name="backup", description="Take a consistent world backup (rate-limited)")
     async def slash_backup(interaction: discord.Interaction):
-        await _slash_run(interaction, _backup_request, f"discord:{interaction.user.id}")
+        await _slash_run(interaction, "backup", _backup_request, f"discord:{interaction.user.id}")
 
     @tree.command(name="doctor", description="Server health + a glance at the last hour")
     async def slash_doctor(interaction: discord.Interaction):
-        await _slash_run(interaction, _doctor)
+        await _slash_run(interaction, "doctor", _doctor)
 
     @tree.command(name="restart", description="Restart the server (warns players, rate-limited per person)")
     @discord.app_commands.describe(reason="Why you're restarting — required, and logged")
     async def slash_restart(interaction: discord.Interaction, reason: str):
-        await _slash_run(interaction, _restart_request, f"discord:{interaction.user.display_name}", reason)
+        await _slash_run(interaction, "restart", _restart_request, f"discord:{interaction.user.display_name}", reason)
 
     @tree.command(name="players", description="See who's online right now")
     async def slash_players(interaction: discord.Interaction):
-        await _slash_run(interaction, _players)
+        await _slash_run(interaction, "players", _players)
 
     @tree.command(name="online", description="See who's online right now (alias of /players)")
     async def slash_online(interaction: discord.Interaction):
-        await _slash_run(interaction, _players)
+        await _slash_run(interaction, "players", _players)
 
     @tree.command(name="coords", description="Show an online player's coordinates")
     @discord.app_commands.describe(player="Gamertag of an online player")
     async def slash_coords(interaction: discord.Interaction, player: str):
-        await _slash_run(interaction, _coords_of, player)
+        await _slash_run(interaction, "coords", _coords_of, player)
 
     @tree.command(name="mail", description="Leave mail for a player (delivered on their next join)")
     @discord.app_commands.describe(player="Recipient gamertag", message="What to tell them")
     async def slash_mail(interaction: discord.Interaction, player: str, message: str):
-        await _slash_run(interaction, _mail_add, player, interaction.user.display_name, message)
+        await _slash_run(interaction, "mail", _mail_add, player, interaction.user.display_name, message)
 
     @tree.command(name="shrug", description="¯\\_(ツ)_/¯ — posts in Discord and in-game")
     async def slash_shrug(interaction: discord.Interaction):
         def _do():
             inject_to_minecraft(interaction.user.display_name, "¯\\_(ツ)_/¯")
             return "¯\\_(ツ)_/¯"
-        await _slash_run(interaction, _do)
+        await _slash_run(interaction, "shrug", _do)
 
     @client.event
     async def on_ready():

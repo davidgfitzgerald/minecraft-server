@@ -15,8 +15,12 @@ PLY="${PLAYIT_CONTAINER:-playit}"
 mkdir -p "$OUT"
 EV="$OUT/events.csv"; EV_HDR="time,event,player"
 HE="$OUT/health.csv"; HE_HDR="time,players_online,bedrock_cpu_pct,bedrock_mem,playit_session_expired_d,playit_error_d,playit_udp_reauth_d"
+# commands.csv is SHARED with chat-bot.py (which appends discord-sourced rows directly);
+# this monitor contributes the in-game rows by scraping the pack's CMDLOG log lines.
+CM="$OUT/commands.csv"; CM_HDR="time,source,who,command"
 [ -f "$EV" ] || echo "$EV_HDR" > "$EV"
 [ -f "$HE" ] || echo "$HE_HDR" > "$HE"
+[ -f "$CM" ] || echo "$CM_HDR" > "$CM"
 
 # --- log rotation (docker json-file style: cap each file's size, keep N files) ----
 # When the active file reaches MAX_BYTES it becomes f.1; existing f.1→f.2 … and the
@@ -90,12 +94,20 @@ online_now() {  # authoritative current player count via the server's own `list`
 last="$(date -u +%Y-%m-%dT%H:%M:%S)"
 while true; do
   now="$(date -u +%Y-%m-%dT%H:%M:%S)"
-  rotate_log "$EV" "$EV_HDR"; rotate_log "$HE" "$HE_HDR"   # roll over before this tick's appends
+  rotate_log "$EV" "$EV_HDR"; rotate_log "$HE" "$HE_HDR"; rotate_log "$CM" "$CM_HDR"   # roll over before this tick's appends
   # relog events since last tick -> events.csv  (time,event,player)
   docker logs --since "${last}Z" "$BED" 2>&1 \
     | grep -E "Player (connected|disconnected)" \
     | sed -E "s/\[([0-9: -]+):[0-9]{3} INFO\] Player (connected|disconnected): ([^,]+).*/\1,\2,\3/" \
     >> "$EV" 2>/dev/null
+  # in-game chat-command uses since last tick -> commands.csv (time,source,who,command).
+  # The chat-bridge pack logs "CMDLOG <cmd>|<player>"; timestamp comes from the log
+  # prefix (container-local clock, same caveat as events.csv). sed -n so a CMDLOG line
+  # that somehow doesn't parse is dropped instead of leaking raw into the CSV.
+  docker logs --since "${last}Z" "$BED" 2>&1 \
+    | grep -F "CMDLOG " \
+    | sed -nE "s/^\[([0-9: -]+):[0-9]{3} [A-Z]+\].*CMDLOG ([A-Za-z0-9_-]+)\|(.*)/\1,game,\3,\2/p" \
+    >> "$CM" 2>/dev/null
   last="$now"
   # liveness (also reused by the alert block below)
   running=$(docker inspect -f '{{.State.Running}}' "$BED" 2>/dev/null || echo false)
