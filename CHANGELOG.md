@@ -16,6 +16,30 @@ _Nothing yet._
 
 ---
 
+## 2026.07.08
+
+Command-usage audit: every chat-command use — in-game `!` or Discord `!`/`/` —
+is now recorded (who, which command, when) and surfaced in the daily digest and
+the Discord doctor.
+
+### Added
+
+- **`bedrock-data/monitoring/commands.csv`** (`time,source,who,command`) — the
+  shared audit log. Discord uses are appended directly by `chat-bot.py` (both
+  `!` text and `/` slash commands, aliases resolved to their canonical name);
+  in-game uses are emitted by the chat-bridge pack as `CMDLOG <cmd>|<player>`
+  log lines and scraped into the CSV by the monitor each tick — the same
+  pattern (and the same size-capped rotation) as `events.csv`. Timestamps are
+  local time, like `events.csv`.
+- **Doctor (`--discord`) command glance** — a new `⌨️ commands (1h)` line with
+  the last hour's count plus the most recent three uses
+  (`… 14:20 Dave !map · 14:25 Dave !restart · 14:30 Steve !backup`).
+- **Daily digest command breakdown** — a per-person "who ran what, when"
+  section for the day:
+  `Steve [game]: coords ×2 (last 14:03), backup ×1 (last 14:30)`.
+
+---
+
 ## 2026.07.03.1
 
 The "one tp to rule them all" release: `just tp` and `just tp-mount` merge into a
