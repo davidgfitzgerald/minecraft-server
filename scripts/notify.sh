@@ -81,7 +81,7 @@ online_count() {  # online_count [name] [want_present:1|0] -> echo "X/Y", or "" 
   # is present (join) / absent (leave) before trusting the count. With no name (test
   # mode) we just return the first count we see.
   local who="${1:-}" want="${2:-}" since block cnt names here tries
-  since=$(date -u +%Y-%m-%dT%H:%M:%S)
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   for tries in 1 2 3 4; do
     docker exec "$CONTAINER" send-command "list" >/dev/null 2>&1 || { echo ""; return; }
     for _ in $(seq 1 8); do                     # poll this list's output for ~0.8s

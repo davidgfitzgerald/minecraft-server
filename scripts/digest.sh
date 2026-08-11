@@ -47,11 +47,15 @@ END{
   printf "💥 crashes since boot: %d", crashes }' $he_files)
 
 # who used which chat commands today (commands.csv: time,source,who,command — written by
-# chat-bot.py for Discord uses and by the monitor for in-game uses). Timestamps in that
-# file are LOCAL time (same caveat as events.csv), so filter by the local day, not $DAY.
+# chat-bot.py for Discord uses and by the monitor for in-game uses). Timestamps in that file
+# are UK wall-clock (same as events.csv: the bedrock container is pinned TZ=Europe/London),
+# so filter by the LONDON day. Not the host's day — this script runs on the Mac, and when
+# that Mac travels its local day stops matching the clock the rows were written with.
+# (Deliberately not $DAY: that one is a UTC day, correct for health.csv's UTC-stamped rows.
+# The two windows can differ by up to an hour at the edges during BST.)
 CM="bedrock-data/monitoring/commands.csv"
-DAY_LOC="$(date +%Y-%m-%d)"
-CMDS=$(cat "$CM" "$CM".* 2>/dev/null | awk -F, -v day="$DAY_LOC" '
+DAY_LON="$(TZ=Europe/London date +%Y-%m-%d)"
+CMDS=$(cat "$CM" "$CM".* 2>/dev/null | awk -F, -v day="$DAY_LON" '
   NF>=4 && index($1,day)==1 {
     n++
     u=$3" ["$2"]"; c=$4

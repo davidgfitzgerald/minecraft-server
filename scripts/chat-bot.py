@@ -42,6 +42,13 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
+
+# commands.csv / events.csv are stamped in UK wall-clock: the in-game rows come from the
+# bedrock container's log prefix and that container is pinned TZ=Europe/London. This host
+# process shares the file, so it must stamp in London too — NOT in whatever timezone the
+# Mac happens to be set to, or a trip abroad silently interleaves two clocks in one CSV.
+LON = ZoneInfo("Europe/London")
 
 import discord
 
@@ -106,8 +113,8 @@ def _sanitize_key(name: str) -> str:
 
 def log_command(who: str, name: str) -> None:
     """Append one row to the shared command-usage audit (time,source,who,command).
-    Local time, matching events.csv / the in-game rows the monitor scrapes. Best-effort:
-    a full disk or missing bedrock-data must never break the command itself."""
+    UK wall-clock (see LON), matching events.csv / the in-game rows the monitor scrapes.
+    Best-effort: a full disk or missing bedrock-data must never break the command itself."""
     try:
         CMDCSV.parent.mkdir(parents=True, exist_ok=True)
         new = not CMDCSV.exists()
@@ -115,7 +122,7 @@ def log_command(who: str, name: str) -> None:
         with CMDCSV.open("a", encoding="utf-8") as f:
             if new:
                 f.write(CMDCSV_HDR + "\n")
-            f.write(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')},discord,{who},{name}\n")
+            f.write(f"{datetime.now(LON).strftime('%Y-%m-%d %H:%M:%S')},discord,{who},{name}\n")
     except Exception as e:
         print(f"chat-bot: command log failed: {e}", flush=True)
 

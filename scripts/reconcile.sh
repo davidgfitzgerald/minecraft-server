@@ -57,10 +57,13 @@ INIT_MARK="$(dirname "$LEDGER_FILE")/.reconcile-init"
 FIRST_RUN=0; [ -f "$INIT_MARK" ] || FIRST_RUN=1
 
 # "YYYY-MM-DD HH:MM:SS" -> epoch (BSD/macOS date). Unknown/unparseable -> 0.
-ts_to_epoch() { date -j -f "%Y-%m-%d %H:%M:%S" "$1" +%s 2>/dev/null || echo 0; }
+# The input is a bedrock-log wall-clock, and that container is pinned TZ=Europe/London, so
+# it MUST be parsed as London. Parsing it in the host's zone put every epoch out by the
+# travel offset, which silently moved the MAX_AGE_H recent/old boundary by the same amount.
+ts_to_epoch() { TZ=Europe/London date -j -f "%Y-%m-%d %H:%M:%S" "$1" +%s 2>/dev/null || echo 0; }
 fmt_when() {  # "2026-06-24 19:42:11" -> "~19:42 (24 Jun)"; "unknown" -> "(time unknown)"
   [ "$1" = unknown ] && { printf '(time unknown)'; return; }
-  local hm="${1:11:5}" d; d=$(date -j -f "%Y-%m-%d %H:%M:%S" "$1" "+%d %b" 2>/dev/null || echo "")
+  local hm="${1:11:5}" d; d=$(TZ=Europe/London date -j -f "%Y-%m-%d %H:%M:%S" "$1" "+%d %b" 2>/dev/null || echo "")
   printf '~%s%s' "$hm" "${d:+ ($d)}"
 }
 
@@ -183,7 +186,7 @@ fi
 # ---- sanity line: what the server itself says is online right now ------------------
 live="(server not reachable)"
 if docker exec "$CONTAINER" send-command "list" >/dev/null 2>&1; then
-  since=$(date -u +%Y-%m-%dT%H:%M:%S)
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   for _ in $(seq 1 10); do
     blk=$(docker logs --since "$since" "$CONTAINER" 2>&1 | grep -iA1 "players online" | tail -2)
     [ -n "$blk" ] && { live=$(printf '%s' "$blk" | sed -nE 's#.*There are ([0-9]+/[0-9]+) players online.*#\1#p'); break; }

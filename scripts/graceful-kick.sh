@@ -18,7 +18,7 @@ FLUSH="${KICK_FLUSH_WAIT:-6}"
 docker exec "$CONTAINER" send-command "list" >/dev/null 2>&1 || { echo "→ server not reachable — nothing to kick."; exit 0; }
 
 # read the current "players online" block: count line + the comma-separated names beneath
-since=$(date -u +%Y-%m-%dT%H:%M:%S)
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 block=""
 for _ in $(seq 1 12); do
   block=$(docker logs --since "$since" "$CONTAINER" 2>&1 | grep -iA1 "players online" | tail -2)

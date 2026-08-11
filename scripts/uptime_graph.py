@@ -143,13 +143,17 @@ peak = max((p for _, p, *_ in H), default=0)
 cpus = [c for _, _, c, _, _ in H if c is not None]
 mems = [m for _, _, _, m, _ in H if m is not None]
 
-joins = leaves = 0  # per-window, from events.csv (UTC timestamps)
+# per-window, from events.csv. Unlike health.csv (ISO "…Z", genuinely UTC), these stamps are
+# the bedrock log prefix — UK wall-clock, because the container is pinned TZ=Europe/London.
+# Reading them as UTC counted every join/leave an hour early for the whole of BST, which
+# dragged the wrong events across the window edges at midnight.
+joins = leaves = 0
 try:
     with open(os.path.join(os.path.dirname(args.health), "events.csv")) as f:
         for line in f:
             mt = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),(connected|disconnected),", line)
             if not mt: continue
-            t = datetime.strptime(mt.group(1), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+            t = datetime.strptime(mt.group(1), "%Y-%m-%d %H:%M:%S").replace(tzinfo=LON)
             if start <= t <= end:
                 joins += mt.group(2) == "connected"; leaves += mt.group(2) == "disconnected"
 except FileNotFoundError:

@@ -3,9 +3,9 @@
 # permanently — it starts at login and auto-restarts (KeepAlive), so you get player
 # join/leave notifications without keeping a terminal open. macOS host only.
 #
-#   just notify-install     # set up + start the permanent watcher
-#   just notify-uninstall   # stop + remove it
-#   just notify-running     # is it alive?
+#   just notify install     # set up + start the permanent watcher
+#   just notify uninstall   # stop + remove it
+#   just notify status     # is it alive?
 set -euo pipefail
 
 LABEL="com.mcserver.notify"
@@ -49,7 +49,7 @@ EOF
   echo "   watching : $DIR/scripts/notify.sh  (player connect/disconnect)"
   echo "   agent log: bedrock-data/logs/notify-agent.log"
   echo "   it now starts at login and restarts itself if it dies or the container recreates."
-  echo "   stop/remove with: just notify-uninstall"
+  echo "   stop/remove with: just notify uninstall"
 }
 
 uninstall_agent() {
@@ -75,7 +75,7 @@ status_agent() {
     echo "● running: $LABEL"
     launchctl print "$DOMAIN/$LABEL" | grep -E "state =|pid =|last exit code" | sed 's/^[[:space:]]*/  /'
   else
-    echo "○ not loaded — run: just notify-install"
+    echo "○ not loaded — run: just notify install"
   fi
 }
 

@@ -4,10 +4,10 @@
 # at login, auto-restarts (KeepAlive). discord.py lives in an isolated venv so we don't
 # touch the system Python. macOS host only.
 #
-#   just bot-run         # run in the FOREGROUND to test (Ctrl-C to stop)
-#   just bot-install     # set up the permanent background bot
-#   just bot-uninstall   # stop + remove it
-#   just bot-running     # is it alive?
+#   just bot run         # run in the FOREGROUND to test (Ctrl-C to stop)
+#   just bot install     # set up the permanent background bot
+#   just bot uninstall   # stop + remove it
+#   just bot status      # is it alive?
 set -euo pipefail
 
 LABEL="com.mcserver.chatbot"
@@ -80,7 +80,7 @@ EOF
   echo "✅ installed + started: $LABEL"
   echo "   bridging : Discord #in-game-chat → Minecraft (tellraw)"
   echo "   agent log: bedrock-data/logs/chat-bot-agent.log"
-  echo "   starts at login, restarts itself if it dies. Stop/remove: just bot-uninstall"
+  echo "   starts at login, restarts itself if it dies. Stop/remove: just bot uninstall"
 }
 
 uninstall_agent() {
@@ -106,7 +106,7 @@ status_agent() {
     echo "● running: $LABEL"
     launchctl print "$DOMAIN/$LABEL" | grep -E "state =|pid =|last exit code" | sed 's/^[[:space:]]*/  /'
   else
-    echo "○ not loaded — run: just bot-install"
+    echo "○ not loaded — run: just bot install"
   fi
 }
 

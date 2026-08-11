@@ -112,19 +112,22 @@ if [ "$MODE" = discord ]; then
       printf "📡 tunnel blips (1h): %d", blips }' $he_files)
   [ -n "$hourly" ] || hourly="🔥 no monitor data yet — is the monitor up? (\`just monitor-up\`)"
 
-  # joins/leaves in the last hour. events.csv timestamps come from the bedrock log
-  # prefix, which is the CONTAINER-local clock — assumed to match the host TZ here.
+  # joins/leaves in the last hour. events.csv timestamps come from the bedrock log prefix,
+  # and that container is pinned TZ=Europe/London — so the cutoff must be London wall-clock,
+  # NOT the host's. Taking it from the host clock made this window silently wrong by the
+  # travel offset (5h in Boston: it read the wrong hour of the day entirely).
   EV="bedrock-data/monitoring/events.csv"
-  cut_loc=$(date -v-60M '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date -d '60 minutes ago' '+%Y-%m-%d %H:%M:%S')
-  ev=$(cat "$EV" "$EV".* 2>/dev/null | awk -F, -v cut="$cut_loc" '
+  cut_lon=$(TZ=Europe/London date -v-60M '+%Y-%m-%d %H:%M:%S' 2>/dev/null \
+            || TZ=Europe/London date -d '60 minutes ago' '+%Y-%m-%d %H:%M:%S')
+  ev=$(cat "$EV" "$EV".* 2>/dev/null | awk -F, -v cut="$cut_lon" '
     $1 >= cut && $2 == "connected"    { j++; last=$3 " joined " substr($1, 12, 5) }
     $1 >= cut && $2 == "disconnected" { l++; last=$3 " left " substr($1, 12, 5) }
     END{ printf "%d joins / %d leaves", j, l; if (last != "") printf " · last: %s", last }')
 
-  # chat-command uses in the last hour (commands.csv: time,source,who,command — local
-  # time, like events.csv). Show the count plus the most recent few, WHO ran WHAT WHEN.
+  # chat-command uses in the last hour (commands.csv: time,source,who,command — UK
+  # wall-clock, like events.csv). Show the count plus the most recent few, WHO ran WHAT WHEN.
   CMC="bedrock-data/monitoring/commands.csv"
-  cmds=$(cat "$CMC" "$CMC".* 2>/dev/null | awk -F, -v cut="$cut_loc" '
+  cmds=$(cat "$CMC" "$CMC".* 2>/dev/null | awk -F, -v cut="$cut_lon" '
     NF>=4 && $1 ~ /^20/ && $1 >= cut { n++; row[n]=substr($1, 12, 5) " " $3 " !" $4 }
     END{
       if (n < 1) { printf "none"; exit }
@@ -137,7 +140,9 @@ if [ "$MODE" = discord ]; then
   lastbk=$(ls -t bedrock-data/backups 2>/dev/null | head -1 \
     | sed -nE 's/.*_[0-9]{4}([0-9]{2})([0-9]{2})-([0-9]{2})([0-9]{2})[0-9]{2}$/\2\/\1 \3:\4/p')
 
-  printf '🩺 **Server doctor** — %s\n' "$(date '+%a %d %b %H:%M %Z')"
+  # London, so the header clock agrees with the event/command times printed below it
+  # (those come straight out of the UK-stamped CSVs) rather than with the Mac's location.
+  printf '🩺 **Server doctor** — %s\n' "$(TZ=Europe/London date '+%a %d %b %H:%M %Z')"
   printf '%s bedrock **%s** (%s) · tunnel %s · up %s · %s restart(s)\n' "$dot" "$bed" "$bedh" "$tun" "$up_h" "$rc"
   if [ -n "$names" ]; then printf '👥 players: **%s** — %s\n' "$online" "$names"
   else printf '👥 players: **%s**\n' "$online"; fi

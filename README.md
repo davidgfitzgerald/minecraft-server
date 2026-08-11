@@ -154,8 +154,8 @@ output channels are **independent**:
   (uses `terminal-notifier`).
 
 ```bash
-just notify-install / notify-uninstall / notify-running    # manage the permanent agent
-just notify-test          # prove the pipeline without logging in
+just notify install|uninstall|status      # manage the permanent agent
+just notify test          # prove the pipeline without logging in
 ```
 
 `NTFY_TOPIC` doubles as a **pub/sub bus**: publishers POST events, and subscribers (your phone's
@@ -189,8 +189,15 @@ strip is driven by **healthchecks.io flip history** (so it reflects real player-
 ```bash
 just uptime               # post the last 24h now
 just uptime-preview       # render locally WITHOUT posting
-just uptime-install       # schedule the daily 00:05 post (launchd)
+just uptime-agent install # schedule the daily 00:05 post (launchd)
 ```
+
+The daily post lands at **00:05 Europe/London wherever the host machine is**. launchd can't be
+told a timezone — `StartCalendarInterval` fires on the Mac's local clock, and launchd fixes that
+offset when the job is bootstrapped rather than re-reading it when the machine's timezone changes.
+So the agent ticks every 15 minutes instead and `scripts/uptime-tick.sh` decides, in London time,
+whether the post is due. If the Mac is asleep at UK midnight the digest goes out on the first tick
+after it wakes rather than being skipped.
 
 ### 💬 Two-way Discord ↔ in-game chat
 
@@ -203,8 +210,8 @@ just uptime-install       # schedule the daily 00:05 post (launchd)
 
   ```bash
   # .env: CHAT_BOT_TOKEN + IN_GAME_CHAT_CHANNEL_ID  (bot needs MESSAGE CONTENT INTENT)
-  just bot-run         # foreground test
-  just bot-install     # permanent agent     just bot-logs / bot-running / bot-uninstall
+  just bot run         # foreground test
+  just bot install     # permanent agent     just bot logs|status|uninstall
   ```
 
 - **From the console:**
@@ -343,8 +350,8 @@ Read-only commands and monitor/bridge-only ops are never gated.
 3. Create the tunnel at [playit.gg/account/tunnels](https://playit.gg/account/tunnels) → New Tunnel →
    **Minecraft Bedrock** → Free Network → assign your agent → **Origin: Local Address `172.20.0.10`,
    Port `19132`** (it defaults to `127.0.0.1`, which is wrong — the server is a separate container).
-4. Optional features: set the relevant `.env` vars and install the agents (`just notify-install`,
-   `just uptime-install`, `just bot-install`).
+4. Optional features: set the relevant `.env` vars and install the agents (`just notify install`,
+   `just uptime-agent install`, `just bot install`).
 
 The world persists in `./bedrock-data` (a bind mount) and survives `docker compose down`.
 To wipe it: `docker compose down && rm -rf ./bedrock-data`.

@@ -24,6 +24,7 @@ default:
 
 # interactive, idempotent setup wizard — guides you through .env and starting the
 # services. Safe to re-run: it keeps whatever is already configured/running.
+[group('setup')]
 setup: _require-go
     @cd "{{justfile_directory()}}/tools/setup" && MC_ROOT="{{justfile_directory()}}" go run .
 
@@ -47,6 +48,7 @@ _require-go:
 # start the stack (server + tunnel) — guarded: blocks if a player is online (config changes can recreate).
 # If returning from a `just down`, waits for readiness then announces the return to #server-status.
 # Prompts for a message (Enter = default); pass one inline to skip:  just up "We're back!"
+[group('lifecycle')]
 up MSG="":
     #!/usr/bin/env bash
     set -uo pipefail
@@ -67,6 +69,7 @@ up MSG="":
 # stop & remove the stack (guarded; archives logs first — `down` destroys the container's logs).
 # Announces to #server-status and silences the monitor first so it doesn't fire its own DOWN alert
 # (hc.io is NOT paused — downtime shows truthfully). Pass a message inline:  just down "Laptop off a while"
+[group('lifecycle')]
 down MSG="":
     #!/usr/bin/env bash
     set -uo pipefail
@@ -120,6 +123,7 @@ down MSG="":
 # Announces "server is back" to #server-status ONLY if players were online when you bounced
 # it, or you pass a message: just restart "we're back". Nobody online + no message = silent
 # (covert restart). With players online it prompts for the message (Enter = default).
+[group('lifecycle')]
 restart MSG="":
     #!/usr/bin/env bash
     set -uo pipefail
@@ -148,6 +152,7 @@ restart MSG="":
     ./scripts/reconcile.sh || true    # backfill any join/leave missed across the bounce
 
 # recreate containers (guarded; needed after editing docker-compose.yml; archives logs first)
+[group('lifecycle')]
 recreate:
     @./scripts/guard.sh "recreate containers (just recreate)"
     @just _shutdown-countdown "restarting" || true   # optional in-game countdown (SHUTDOWN_COUNTDOWN)
@@ -219,25 +224,31 @@ _shutdown-countdown REASON="going down":
     docker exec bedrock send-command 'tellraw @a {"rawtext":[{"text":"§c§lServer going down now — see you soon!§r"}]}' >/dev/null 2>&1 || true
 
 # list archived log snapshots (newest first)
+[group('lifecycle')]
 archived:
     @echo "checking archived logs ..."
     @ls -1t bedrock-data/logs/ 2>/dev/null || echo "no archives yet — created on next: just down / just recreate"
 
 # follow logs — all services by default, or one:  just logs bedrock|playit|monitor|bridge
+[group('lifecycle')]
 logs SVC="":
     docker compose logs -f {{SVC}}
 
 # container status
+[group('lifecycle')]
 status:
     @echo "checking container status ..."
     docker compose ps
 
 # who's online
+[group('lifecycle')]
 players:
     #!/usr/bin/env bash
     set -uo pipefail
     echo "checking for players ..."
-    since=$(date -u +%Y-%m-%dT%H:%M:%S)
+    # the trailing Z matters: docker parses a suffix-less --since in LOCAL time, so a bare
+    # UTC stamp breaks whenever the machine's timezone is west of UTC (filter lands in the future)
+    since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     docker exec bedrock send-command "list" >/dev/null 2>&1 || { echo "no response — is the server up? try: just status"; exit 1; }
     # poll the log; return the instant the reply lands, give up after ~0.5s
     for i in $(seq 1 10); do
@@ -248,11 +259,13 @@ players:
     echo "timed out (~0.5s) — server slow or down? try: just status"
 
 # run any server console command, e.g. `just cmd "gamerule showcoordinates true"`
+[group('lifecycle')]
 cmd +CMD:
     @echo "running cmd: {{CMD}} ..."
     docker exec bedrock send-command "{{CMD}}"
 
 # broadcast a chat message to EVERYONE in-game (no quotes needed):  just say dinner in 10 mins
+[group('lifecycle')]
 say +MSG:
     #!/usr/bin/env bash
     set -uo pipefail
@@ -263,6 +276,7 @@ say +MSG:
 
 # broadcast a STYLED message to EVERYONE in-game via tellraw (supports §-colour codes,
 # more visible than `say`):  just say-raw "§6§lHeads up!§r §7dinner in 10"
+[group('lifecycle')]
 say-raw +MSG:
     #!/usr/bin/env bash
     set -uo pipefail
@@ -274,6 +288,7 @@ say-raw +MSG:
 
 # TEST the in-game-chat relay WITHOUT logging in: fires a fake chat line through the
 # chat-bridge pack → #in-game-chat.  e.g.  just chattest hello from the console
+[group('lifecycle')]
 chattest +MSG:
     #!/usr/bin/env bash
     set -uo pipefail
@@ -282,6 +297,7 @@ chattest +MSG:
       || { echo "❌ server not reachable — is it up? (just status)"; exit 1; }
 
 # whisper to ONE player (gamertag first):  just tell Steve your base is on fire
+[group('lifecycle')]
 tell PLAYER +MSG:
     #!/usr/bin/env bash
     set -uo pipefail
@@ -295,107 +311,87 @@ tell PLAYER +MSG:
 # (Bedrock has no "is riding" selector) — see scripts/tp.py for the trick.
 #   just tp Steve -527 15 643      # to coords
 #   just tp Steve Alex             # to a player
+[group('lifecycle')]
 tp PLAYER +TARGET:
     @python3 scripts/tp.py {{quote(PLAYER)}} {{quote(TARGET)}}
 
 # print the public playit tunnel address
+[group('lifecycle')]
 tunnel:
     @echo "printing tunnel address ..."
     @docker compose logs playit 2>&1 | grep -oiE "[a-z0-9.-]+\.(ply\.gg|playit\.gg)(:[0-9]+)?" | tail -1 || echo "not found — try: just plogs"
 
 # ───────────────────────── notifications ────────────────────────────
 
-# run the watcher in the FOREGROUND to test it live (Ctrl-C to stop) — host
-# macOS (+ optional iPhone via ntfy) notification on player join/leave
-notify-run:
-    @echo "running notify ..."
-    @./scripts/notify.sh
+# join/leave notifier (macOS + iPhone):  just notify run|test|install|uninstall|restart|status|logs
+[group('notifications')]
+notify VERB="status":
+    #!/usr/bin/env bash
+    set -uo pipefail
+    case "{{VERB}}" in
+      run)   # foreground, to test it live (Ctrl-C to stop)
+        echo "running notify in the foreground (Ctrl-C to stop) ..."
+        exec ./scripts/notify.sh ;;
+      test)  # prove the pipeline WITHOUT logging in: start the watcher, trigger `list`, wait
+        echo "running notify test ... (a notification should appear within ~3s)"
+        NOTIFY_TEST=1 ./scripts/notify.sh & WPID=$!
+        sleep 1
+        docker exec bedrock send-command "list" >/dev/null 2>&1 || echo "server not up? try: just status"
+        sleep 2
+        kill "$WPID" 2>/dev/null || true
+        pkill -f "docker logs -f --tail 0 bedrock" 2>/dev/null || true
+        echo "✅ notify test done — did the notification appear?" ;;
+      install|uninstall|restart|status)   # the permanent launchd agent (starts at login, auto-restarts)
+        exec ./scripts/notify-agent.sh "{{VERB}}" ;;
+      running)
+        exec ./scripts/notify-agent.sh status ;;
+      logs)
+        exec tail -n 40 -f bedrock-data/logs/notify-agent.log ;;
+      *)
+        echo "usage: just notify run|test|install|uninstall|restart|status|logs"; exit 1 ;;
+    esac
 
 # reconcile #player-activity against the logs NOW — backfill any join/leave the live
 # watcher missed (crash / kill / laptop asleep) so phantom-online players are healed.
 # Runs automatically on up/restart/recreate; run it by hand any time too.
+[group('notifications')]
 reconcile:
     @echo "running reconcile ..."
     @./scripts/reconcile.sh
 
 # preview reconcile WITHOUT posting or touching the ledger (shows what it would backfill)
+[group('notifications')]
 reconcile-preview:
     @echo "running reconcile (dry-run) ..."
     @RECONCILE_DRY_RUN=1 ./scripts/reconcile.sh
-
-# test notifications WITHOUT logging in: starts the watcher, triggers the `list` line, waits
-notify-test:
-    #!/usr/bin/env bash
-    set -uo pipefail
-    echo "running notify-test ... (a notification should appear within ~3s)"
-    NOTIFY_TEST=1 ./scripts/notify.sh & WPID=$!
-    sleep 1
-    docker exec bedrock send-command "list" >/dev/null 2>&1 || echo "server not up? try: just status"
-    sleep 2
-    kill "$WPID" 2>/dev/null || true
-    pkill -f "docker logs -f --tail 0 bedrock" 2>/dev/null || true
-    echo "✅ notify-test done — did the notification appear?"
-
-# PERMANENTLY run the watcher in the background (launchd; starts at login, auto-restarts)
-notify-install:
-    @echo "installing notify agent ..."
-    @./scripts/notify-agent.sh install
-
-# stop & remove the permanent background watcher
-notify-uninstall:
-    @echo "removing notify agent ..."
-    @./scripts/notify-agent.sh uninstall
-
-# bounce the running watcher to pick up edited notify.sh (e.g. the join→map capture)
-notify-restart:
-    @echo "restarting notify agent ..."
-    @./scripts/notify-agent.sh restart
-
-# is the permanent background watcher running?
-notify-running:
-    @echo "checking notify agent ..."
-    @./scripts/notify-agent.sh status
-
-# tail the notify agent's log
-notify-logs:
-    @tail -n 40 -f bedrock-data/logs/notify-agent.log
 
 # ───────────── Chat bot: Discord #in-game-chat → Minecraft in-game chat ─────────────
 # Needs CHAT_BOT_TOKEN + IN_GAME_CHAT_CHANNEL_ID in .env. First use auto-creates an
 # isolated venv and installs discord.py. The reverse direction (game → Discord) is the
 # chat-bridge pack, not this bot.
 
-# run the bot in the FOREGROUND to test it live (Ctrl-C to stop)
-bot-run:
-    @./scripts/chat-bot-agent.sh run
-
-# install the bot as a permanent background agent (starts at login, auto-restarts)
-bot-install:
-    @echo "installing chat-bot agent ..."
-    @./scripts/chat-bot-agent.sh install
-
-# stop & remove the permanent background bot
-bot-uninstall:
-    @echo "removing chat-bot agent ..."
-    @./scripts/chat-bot-agent.sh uninstall
-
-# bounce the running bot to pick up edited chat-bot.py (re-syncs slash commands)
-bot-restart:
-    @echo "restarting chat-bot agent ..."
-    @./scripts/chat-bot-agent.sh restart
-
-# is the permanent background bot running?
-bot-running:
-    @echo "checking chat-bot agent ..."
-    @./scripts/chat-bot-agent.sh status
-
-# tail the bot's log (shows each Discord→Minecraft relay)
-bot-logs:
-    @tail -n 40 -f bedrock-data/logs/chat-bot-agent.log
+# Discord→Minecraft chat bot:  just bot run|install|uninstall|restart|status|logs
+[group('chat bot')]
+bot VERB="status":
+    #!/usr/bin/env bash
+    set -uo pipefail
+    case "{{VERB}}" in
+      run)   # foreground, to test it live (Ctrl-C to stop)
+        exec ./scripts/chat-bot-agent.sh run ;;
+      install|uninstall|restart|status)   # the permanent launchd agent; restart re-syncs slash commands
+        exec ./scripts/chat-bot-agent.sh "{{VERB}}" ;;
+      running)
+        exec ./scripts/chat-bot-agent.sh status ;;
+      logs)  # shows each Discord→Minecraft relay
+        exec tail -n 40 -f bedrock-data/logs/chat-bot-agent.log ;;
+      *)
+        echo "usage: just bot run|install|uninstall|restart|status|logs"; exit 1 ;;
+    esac
 
 # ───────────────────────── backup / restore ─────────────────────────
 
 # full consistent snapshot of the ENTIRE world (no player disconnect)
+[group('backup')]
 backup:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -431,6 +427,7 @@ backup:
     just _rotate-backups || true    # prune old snapshots (keep newest BACKUP_KEEP unsaved + all saved)
 
 # list backups (newest first; 🔒 = saved/exempt from rotation)
+[group('backup')]
 backups:
     #!/usr/bin/env bash
     set -uo pipefail
@@ -445,6 +442,7 @@ backups:
     done
 
 # restore a backup by folder name (stops server; keeps current world as *.pre-restore-*)
+[group('backup')]
 restore NAME:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -459,6 +457,7 @@ restore NAME:
     echo "✅ restored {{NAME}} (previous world kept alongside as *.pre-restore-*)"
 
 # mark a backup as SAVED so rotation never prunes it (creates a sibling .saved marker)
+[group('backup')]
 backup-save NAME:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -468,6 +467,7 @@ backup-save NAME:
     echo "🔒 saved: {{NAME}} — exempt from rotation."
 
 # un-mark a saved backup so rotation may prune it again
+[group('backup')]
 backup-unsave NAME:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -509,6 +509,7 @@ _rotate-backups:
     fi
 
 # stack health report.  `just doctor` (full) — also reused by in-game/Discord !doctor (--brief).
+[group('monitoring')]
 doctor *ARGS:
     @./scripts/doctor.sh {{ARGS}}
 
@@ -540,22 +541,26 @@ _backup-request WHO:
 # ───────────────────────── monitoring / analytics ───────────────────
 
 # run the live monitor on the host (Ctrl-C to stop) — writes bedrock-data/monitoring/*.csv
+[group('monitoring')]
 monitor INTERVAL="30":
     @echo "running monitor interval={{INTERVAL}}s ..."
     ./scripts/monitor.sh {{INTERVAL}}
 
 # start ONLY the observability stack (monitor + bus→Discord bridge), e.g. after a
 # monitor-down. `just up` already brings these up too; --no-deps so it NEVER touches bedrock.
+[group('monitoring')]
 monitor-up:
     @echo "starting monitor + bridge containers ..."
     docker compose up -d --no-deps monitor bridge
 
 # stop ONLY the observability stack (leaves the game server running)
+[group('monitoring')]
 monitor-down:
     @echo "stopping monitor + bridge containers ..."
     docker compose stop monitor bridge
 
 # publish a digest now (peak players, joins/leaves, crashes) → #monitoring + phone
+[group('monitoring')]
 digest-now:
     @echo "publishing digest ..."
     @./scripts/digest.sh
@@ -563,33 +568,34 @@ digest-now:
 # post the uptime graph now → #monitoring (4 panels: status/players/CPU/RAM, London time).
 # WINDOW: empty=last 24h · yesterday · today · Nh (e.g. 12h) · YYYY-MM-DD. Status is from
 # healthchecks.io (matches #server-status); detail panels from the local health.csv.
+[group('monitoring')]
 uptime WINDOW="":
     @./scripts/uptime.sh {{WINDOW}}
 
 # render the uptime graph locally WITHOUT posting to Discord (prints path + summary)
+[group('monitoring')]
 uptime-preview WINDOW="":
     @./scripts/uptime.sh --no-post {{WINDOW}}
 
-# schedule the daily uptime post (previous London day) at 00:05 → #monitoring (launchd)
-uptime-install:
-    @echo "installing uptime agent ..."
-    @./scripts/uptime-agent.sh install
-
-# stop & remove the daily uptime post
-uptime-uninstall:
-    @echo "removing uptime agent ..."
-    @./scripts/uptime-agent.sh uninstall
-
-# is the daily uptime post scheduled?
-uptime-running:
-    @echo "checking uptime agent ..."
-    @./scripts/uptime-agent.sh status
-
-# tail the uptime agent's log
-uptime-logs:
-    @tail -n 40 -f bedrock-data/logs/uptime-agent.log
+# Ticks every 15 min and decides in London time, so travelling with the host doesn't move it.
+# daily 00:05-London uptime post (launchd):  just uptime-agent install|uninstall|status|logs
+[group('monitoring')]
+uptime-agent VERB="status":
+    #!/usr/bin/env bash
+    set -uo pipefail
+    case "{{VERB}}" in
+      install|uninstall|status)   # schedules the previous-London-day post at 00:05 London → #monitoring
+        exec ./scripts/uptime-agent.sh "{{VERB}}" ;;
+      running)
+        exec ./scripts/uptime-agent.sh status ;;
+      logs)
+        exec tail -n 40 -f bedrock-data/logs/uptime-agent.log ;;
+      *)
+        echo "usage: just uptime-agent install|uninstall|status|logs"; exit 1 ;;
+    esac
 
 # forensic summary of the CURRENT session logs (relogs, timeline, tunnel events)
+[group('monitoring')]
 analyze:
     #!/usr/bin/env bash
     set -uo pipefail
@@ -628,21 +634,25 @@ _on-start MSG="" FORCE="":
 # ───────────────────────── world / player data (read-only) ───────────
 
 # generate player-profiles-report.md (inventory/armor/XP for every character)
+[group('world data')]
 report:
     @echo "generating player profiles report ..."
     @just _amulet scripts/profile_report.py > player-profiles-report.md && echo "✅ wrote player-profiles-report.md"
 
 # print account -> profile mappings
+[group('world data')]
 accounts:
     @echo "checking account mappings ..."
     @just _amulet scripts/account_map.py
 
 # full key audit of the world database
+[group('world data')]
 audit:
     @echo "running audit ..."
     @just _amulet scripts/audit_keys.py
 
 # build the world-tools image once (amulet-leveldb compiled in; ~25s, native arch)
+[group('world data')]
 tools-build:
     docker build -f scripts/tools.Dockerfile -t mc-tools scripts/
 
@@ -664,6 +674,7 @@ _amulet SCRIPT:
 # world DB stores no gamertags). DB defaults to the live world (snapshotted to scratch
 # first, never read in place); pass a backup's db for a guaranteed-consistent, player-less
 # render, e.g.  just map "bedrock-data/backups/<name>/db"
+[group('world data')]
 map DB="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -810,6 +821,7 @@ _coords-offline GAMERTAG:
     printf '%s\n' "$out" | grep -E '^(OK|NOMAP|NORECORD)' | tail -1 || echo "NORECORD"
 
 # remove temporary inspection copies (backups + scripts are kept)
+[group('world data')]
 clean:
     @echo "cleaning scratch dirs ..."
     @/bin/rm -rf bedrock-data/_live_db bedrock-data/_maptmp && echo "cleaned scratch dirs"

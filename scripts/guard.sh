@@ -25,7 +25,7 @@ fi
 # --- who's online right now? (best-effort; 0 if the server isn't running) -------
 count=0; names=""
 if docker exec "$CONTAINER" send-command "list" >/dev/null 2>&1; then
-  since=$(date -u +%Y-%m-%dT%H:%M:%S)
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   for _ in $(seq 1 12); do
     block=$(docker logs --since "$since" "$CONTAINER" 2>&1 | grep -iA1 "players online" | tail -2)
     [ -n "$block" ] && break

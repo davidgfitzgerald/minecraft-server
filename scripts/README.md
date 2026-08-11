@@ -13,7 +13,7 @@ little gain. Organise by the index below, not by folders.
 
 Conventions:
 - **`*-agent.sh`** — a launchd installer (`install` / `uninstall` subcommands),
-  wrapping a long-running host daemon. Driven by `just bot-install`, etc.
+  wrapping a long-running host daemon. Driven by `just bot install`, etc.
 - **World-data tools** import `bedrock_nbt.py` and run **inside the `mc-tools`
   container** (built from `tools.Dockerfile`) — they never need anything
   installed on the Mac.
@@ -65,7 +65,7 @@ Read/edit the Bedrock world LevelDB (`bedrock-data/worlds/<level>/db`). See the
 | `monitor.sh` | Self-healing watchdog (restarts a genuinely-down server). |
 | `reconcile.sh` | Backfills join/leave events missed across a bounce. |
 | `graceful-kick.sh` | Warns + kicks players ahead of planned downtime. |
-| `uptime.sh` / `uptime_graph.py` / `uptime-agent.sh` | Daily uptime graph (from healthchecks.io flips) + its launchd installer. |
+| `uptime.sh` / `uptime_graph.py` / `uptime-agent.sh` / `uptime-tick.sh` | Daily uptime graph (from healthchecks.io flips) + its launchd installer. `uptime-tick.sh` is the 15-min tick that pins the post to 00:05 London whatever the host's timezone is. |
 
 ### Build
 | File | Purpose |
