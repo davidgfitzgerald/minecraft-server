@@ -230,7 +230,15 @@ while true; do
   if [ -n "${HEALTHCHECK_URL:-}" ]; then
     hc_body="players=${online:-0} cpu=${cpu:-NA}% mem=${mem:-NA} crashes=${cr:-0}"
     hc_url="$HEALTHCHECK_URL"; [ "$server_down" -eq 1 ] && hc_url="$HEALTHCHECK_URL/fail"
-    curl -fsS -m 10 --data "$hc_body" "$hc_url" >/dev/null 2>&1 || true
+    # wget fallback (like publish_bus): the docker:cli image has busybox wget but no curl,
+    # and the boot-time `apk add curl` above can fail if the container starts before the
+    # network is ready — a curl-only ping then goes silent and hc.io reports the server
+    # down while it's actually up (bitten 2026-08-09: 41h of phantom downtime).
+    if command -v curl >/dev/null 2>&1; then
+      curl -fsS -m 10 --data "$hc_body" "$hc_url" >/dev/null 2>&1 || true
+    else
+      wget -q -T 10 -O /dev/null --post-data="$hc_body" "$hc_url" 2>/dev/null || true
+    fi
   fi
   sleep "$INT"
 done

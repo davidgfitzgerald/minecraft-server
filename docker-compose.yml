@@ -74,12 +74,15 @@ services:
       - bedrock
     restart: unless-stopped
 
-  # Always-on session monitor. Slim (docker CLI image); reads the other containers'
-  # logs/stats via the docker socket and writes CSVs to bedrock-data/monitoring/.
-  # Part of the default set — `just up` / `docker compose up -d` brings it up with the
-  # server. Control it alone with `just monitor-up` / `just monitor-down`.
+  # Always-on session monitor. Slim (docker CLI image + curl, see monitor.Dockerfile);
+  # reads the other containers' logs/stats via the docker socket and writes CSVs to
+  # bedrock-data/monitoring/. Part of the default set — `just up` / `docker compose up -d`
+  # brings it up with the server. Control it alone with `just monitor-up` / `just monitor-down`.
   monitor:
-    image: docker:cli
+    build:
+      context: ./scripts
+      dockerfile: monitor.Dockerfile
+    image: mc-monitor:local
     container_name: mc-monitor
     logging: *default-logging
     depends_on:
