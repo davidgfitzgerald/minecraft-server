@@ -16,6 +16,36 @@ _Nothing yet._
 
 ---
 
+## 2026.08.11.1
+
+### Fixed
+
+- **`just down` can no longer end in a zombie — or lie about succeeding.** box64 dying
+  mid-stop (an AutoCompaction pass was running at the exact shutdown second) left a zombie
+  process the container's PID 1 never reaped: `docker stop` hung to the timeout SIGKILL,
+  `compose down` errored, and the recipe printed ✅ anyway over a half-removed stack.
+  bedrock now runs with `init: true` (tini forwards signals + reaps zombies), and `just
+  down` verifies the stack is actually gone — sweeping leftovers with up to three
+  `docker rm -f` + `compose down` passes and failing loudly if anything survives.
+- **Discord slash commands no longer listed twice.** Each command existed guild-scoped
+  AND globally — a past `on_ready` fallback global sync left permanent global
+  registrations nothing ever deleted. The bot now resolves the guild with a
+  `fetch_channel` fallback and pushes an empty global set after every guild sync,
+  deleting stale global copies on every connect (self-healing, not a one-off cleanup).
+
+### Changed
+
+- **The monitor sips instead of gulps: ~33 docker CLI spawns per 30s tick → ~6 typical.**
+  Each spawn is a Go binary launch + daemon round-trip; under memory pressure they added
+  up to 85% of a core. Now: one `docker logs` read per window reused by every parser
+  (was 3× bedrock + 4× playit), one 3-field `docker inspect` (was 3), one 2-field
+  `docker stats` (was 2 — it blocks ~1s internally per call), and an 8×0.25s
+  player-count poll with `--tail 200` (was 20×0.1s). Same windows, same fidelity.
+  Plus a hard compose ceiling so a future regression can't eat a core again:
+  `cpus: 0.5` · `mem_limit: 256m` (steady state ~7MiB) · `pids_limit: 128`.
+
+---
+
 ## 2026.08.11
 
 ### Fixed
