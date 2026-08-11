@@ -80,10 +80,14 @@ online_now() {  # authoritative current player count via the server's own `list`
   # restart kills sessions without logging "Player disconnected".
   _since=$(date -u +%Y-%m-%dT%H:%M:%S)
   docker exec "$BED" send-command "list" >/dev/null 2>&1 || { echo ""; return; }
+  # Poll this list's output for ~2s (a just-restarted server under load can be slow
+  # to answer). Every iteration is a `docker logs` spawn, so poll at 0.25s not 0.1s —
+  # same 2s ceiling for a quarter of the invocations. --tail bounds how much of the
+  # log the daemon walks; the answer is always within the last few lines.
   _i=0
-  while [ "$_i" -lt 20 ]; do                      # poll this list's output for ~2s (a just-restarted server under load can be slow to answer)
-    sleep 0.1
-    _cnt=$(docker logs --since "${_since}Z" "$BED" 2>&1 \
+  while [ "$_i" -lt 8 ]; do
+    sleep 0.25
+    _cnt=$(docker logs --tail 200 --since "${_since}Z" "$BED" 2>&1 \
       | sed -nE 's#.*There are ([0-9]+)/[0-9]+ players online.*#\1#p' | tail -1)
     [ -n "$_cnt" ] && { echo "$_cnt"; return; }
     _i=$((_i + 1))
@@ -95,8 +99,11 @@ last="$(date -u +%Y-%m-%dT%H:%M:%S)"
 while true; do
   now="$(date -u +%Y-%m-%dT%H:%M:%S)"
   rotate_log "$EV" "$EV_HDR"; rotate_log "$HE" "$HE_HDR"; rotate_log "$CM" "$CM_HDR"   # roll over before this tick's appends
+  # One read of the bedrock log per tick, reused by both parsers below. Previously each
+  # parser spawned its own `docker logs`, doubling the daemon's work for identical output.
+  bedwin="$(docker logs --since "${last}Z" "$BED" 2>&1)"
   # relog events since last tick -> events.csv  (time,event,player)
-  docker logs --since "${last}Z" "$BED" 2>&1 \
+  printf '%s\n' "$bedwin" \
     | grep -E "Player (connected|disconnected)" \
     | sed -E "s/\[([0-9: -]+):[0-9]{3} INFO\] Player (connected|disconnected): ([^,]+).*/\1,\2,\3/" \
     >> "$EV" 2>/dev/null
@@ -104,14 +111,18 @@ while true; do
   # The chat-bridge pack logs "CMDLOG <cmd>|<player>"; timestamp comes from the log
   # prefix (container-local clock, same caveat as events.csv). sed -n so a CMDLOG line
   # that somehow doesn't parse is dropped instead of leaking raw into the CSV.
-  docker logs --since "${last}Z" "$BED" 2>&1 \
+  printf '%s\n' "$bedwin" \
     | grep -F "CMDLOG " \
     | sed -nE "s/^\[([0-9: -]+):[0-9]{3} [A-Z]+\].*CMDLOG ([A-Za-z0-9_-]+)\|(.*)/\1,game,\3,\2/p" \
     >> "$CM" 2>/dev/null
   last="$now"
   # liveness (also reused by the alert block below)
-  running=$(docker inspect -f '{{.State.Running}}' "$BED" 2>/dev/null || echo false)
-  health=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$BED" 2>/dev/null || echo none)
+  # One inspect for all three fields (was three separate spawns: Running, Health,
+  # RestartCount). Tab-separated, split below.
+  insp=$(docker inspect -f '{{.State.Running}}	{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}	{{.RestartCount}}' "$BED" 2>/dev/null)
+  running=$(printf '%s' "$insp" | cut -f1); running=${running:-false}
+  health=$(printf '%s' "$insp" | cut -f2);  health=${health:-none}
+  rc_now=$(printf '%s' "$insp" | cut -f3);  rc_now=${rc_now:-0}
   # currently online: ask the server directly (the authoritative source). If `list`
   # can't be reached this tick (e.g. a just-restarted server still booting under load),
   # hold the last authoritative reading rather than the cumulative c-d tally — that
@@ -126,11 +137,20 @@ while true; do
     online=0; last_online=0     # container down ⇒ nobody online
   fi
   # health + per-interval tunnel churn
-  cpu="$(docker stats --no-stream --format '{{.CPUPerc}}' "$BED" 2>/dev/null | tr -d '%')"
-  mem="$(docker stats --no-stream --format '{{.MemUsage}}' "$BED" 2>/dev/null | sed 's| /.*||; s/ //g')"
-  se="$(docker logs --since "${INT}s" "$PLY" 2>&1 | grep -c 'session expired')"
-  er="$(docker logs --since "${INT}s" "$PLY" 2>&1 | grep -c 'ERROR')"
-  ua="$(docker logs --since "${INT}s" "$PLY" 2>&1 | grep -c 'udp channel requires auth')"
+  # `docker stats --no-stream` is the single most expensive call in this loop — it samples
+  # every container and blocks ~1s internally. Ask for both fields in one shot, not two.
+  stats="$(docker stats --no-stream --format '{{.CPUPerc}}	{{.MemUsage}}' "$BED" 2>/dev/null)"
+  cpu="$(printf '%s' "$stats" | cut -f1 | tr -d '%')"
+  mem="$(printf '%s' "$stats" | cut -f2 | sed 's| /.*||; s/ //g')"
+  # One read of the playit log per tick, grepped four ways (was four separate reads —
+  # se/er/ua here plus the tunnel heartbeat further down).
+  plywin="$(docker logs --since "${INT}s" "$PLY" 2>&1)"
+  # Same for bedrock's interval window — used by the crash-cause grep and the
+  # "Server started." readiness check below.
+  bedintwin="$(docker logs --since "${INT}s" "$BED" 2>&1)"
+  se="$(printf '%s\n' "$plywin" | grep -c 'session expired')"
+  er="$(printf '%s\n' "$plywin" | grep -c 'ERROR')"
+  ua="$(printf '%s\n' "$plywin" | grep -c 'udp channel requires auth')"
   echo "${now}Z,${online},${cpu:-NA},${mem:-NA},${se:-0},${er:-0},${ua:-0}" >> "$HE"
 
   # ---- ALERTS → ntfy bus (iPhone + Discord bridge + monitor log) -------------
@@ -151,11 +171,11 @@ while true; do
   # now used only to NAME the cause (heap corruption vs a generic process exit). A manual
   # `docker compose restart` does NOT bump RestartCount, so this never false-fires on
   # an intentional bounce.
-  rc_now=$(docker inspect -f '{{.RestartCount}}' "$BED" 2>/dev/null); rc_now=${rc_now:-0}
+  # (rc_now comes from the single inspect near the top of the loop.)
   cr=0
   if [ "$rc_now" -gt "$last_restart" ]; then
     cr=$((rc_now - last_restart))
-    win=$(docker logs --since "${INT}s" "$BED" 2>&1)   # one read; used to name the cause + add context
+    win="$bedintwin"   # the shared --since INT read; used to name the cause + add context
     heap=$(printf '%s\n' "$win" | grep -ciE 'invalid next size|corrupted size vs|double free or corruption')
     cause="process exited"; [ "${heap:-0}" -gt 0 ] && cause="box64 heap corruption"
     # context: these box64 faults frequently land during a LevelDB AutoCompaction pass (an
@@ -166,10 +186,10 @@ while true; do
   fi
   last_restart=$rc_now    # re-baseline (also resyncs to 0 after a recreate)
   # recovery / ready
-  rb=$(docker logs --since "${INT}s" "$BED" 2>&1 | grep -c 'Server started\.')
+  rb=$(printf '%s\n' "$bedintwin" | grep -c 'Server started\.')
   [ "${rb:-0}" -gt 0 ] && publish_bus "✅ server is up (ready for players)" default "alert,white_check_mark"
   # tunnel heartbeat: playit prints "tunnel running" ~every 3s; silence ⇒ down
-  trn=$(docker logs --since "${INT}s" "$PLY" 2>&1 | grep -c 'tunnel running')
+  trn=$(printf '%s\n' "$plywin" | grep -c 'tunnel running')
   if [ "${trn:-0}" -gt 0 ]; then
     tunnel_seen=1
     [ "$tunnel_down" -eq 1 ] && { publish_bus "✅ tunnel back up" default "alert,white_check_mark"; tunnel_down=0; }

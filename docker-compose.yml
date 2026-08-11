@@ -109,6 +109,15 @@ services:
       - ./scripts:/scripts:ro
     command: ["sh", "/scripts/monitor.sh"]
     restart: unless-stopped
+    # Hard ceiling. This is a polling observer, not a workload — it should never be able
+    # to take a meaningful slice of the host. Measured steady-state is ~13MiB and, after
+    # the per-tick docker-call consolidation in monitor.sh, well under 0.1 CPU. These caps
+    # sit far above that, but stop a future regression (a tight loop, a log blowup) from
+    # eating a whole core again — it burned 85% of one on 2026-08-11.
+    cpus: 0.5
+    mem_limit: 256m
+    mem_reservation: 64m
+    pids_limit: 128
 
   # Bus subscriber → fan-out. Streams every ntfy event and forwards it to Discord
   # (if DISCORD_WEBHOOK_URL is set) + prints to its log. No docker socket needed.
