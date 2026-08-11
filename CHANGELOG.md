@@ -16,6 +16,31 @@ _Nothing yet._
 
 ---
 
+## 2026.08.11
+
+### Fixed
+
+- **healthchecks.io pings could go permanently silent while the server was fine — 41h of
+  phantom "down".** The monitor sidecar ran the stock `docker:cli` image (no curl) and
+  installed curl **once, at boot**, with `apk add … || true`. The 2026-08-09 18:50 crash-recovery
+  recreate started the container before the stack's network was ready, the install failed
+  silently, and the curl-only healthchecks.io ping (errors swallowed with `|| true`) no-op'd
+  for 41 hours — hc.io reported the server DOWN and the daily digests painted the evening of
+  the 9th and all of the 10th red while players were visibly online in the same graphs.
+  Discord alerts kept flowing the whole time because `publish_bus` already fell back to
+  busybox wget; the ping had no such fallback. Fixed in layers:
+  - `scripts/monitor.Dockerfile` (new): curl is baked in at **build** time (`FROM docker:cli`
+    + `apk add curl`), where a failure is loud and blocks `docker compose up` — at runtime
+    there is no network race and curl always exists. The compose `monitor` service now
+    `build:`s this image (`mc-monitor:local`) instead of pulling `docker:cli`.
+  - `monitor.sh`: the hc ping falls back to busybox wget when curl is missing, mirroring
+    `publish_bus` — the pinger can no longer be silenced by a missing binary.
+  - Context for the record: the real outage on the 9th was ~19 min (18:32–18:51 BST, crash +
+    stack recreate) plus 16:00–16:20; hc.io's July/August monthly uptime figures understate
+    true uptime accordingly.
+
+---
+
 ## 2026.07.08
 
 Command-usage audit: every chat-command use — in-game `!` or Discord `!`/`/` —
