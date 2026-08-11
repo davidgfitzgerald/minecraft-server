@@ -467,14 +467,29 @@ def main() -> None:
         print(f"chat-bot: connected as {client.user} — relay #{channel_id} → Minecraft; "
               f"commands in {sorted(cmd_channels)}", flush=True)
         # register the slash commands. A guild-scoped sync appears instantly; resolve the
-        # guild from a known channel, else fall back to a (slow, ~1h) global sync.
+        # guild from a known channel (fetch as a fallback — get_channel can miss while the
+        # cache is still warming right after connect, which is exactly when on_ready runs).
         try:
             ch = client.get_channel(channel_id) or client.get_channel(map_channel_id)
-            guild = ch.guild if ch is not None else None
+            if ch is None:
+                try:
+                    ch = await client.fetch_channel(channel_id)
+                except Exception:
+                    ch = None
+            guild = getattr(ch, "guild", None)
             if guild is not None:
                 tree.copy_global_to(guild=guild)
                 synced = await tree.sync(guild=guild)
                 print(f"chat-bot: synced {len(synced)} slash command(s) to '{guild.name}'", flush=True)
+                # ALSO push an empty GLOBAL set: a past fallback global sync registered every
+                # command a second time app-wide, and those copies persist server-side until
+                # explicitly deleted — Discord then lists each command twice (guild + global).
+                # clear_commands only touches the local tree's global namespace; the guild
+                # copies made above survive it (they live in the tree's per-guild mapping),
+                # so a reconnect re-running on_ready stays correct.
+                tree.clear_commands(guild=None)
+                await tree.sync()
+                print("chat-bot: cleared stale global slash registrations", flush=True)
             else:
                 synced = await tree.sync()
                 print(f"chat-bot: globally synced {len(synced)} slash command(s) (~1h to appear)", flush=True)
