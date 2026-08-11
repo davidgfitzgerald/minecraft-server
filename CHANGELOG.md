@@ -16,6 +16,46 @@ _Nothing yet._
 
 ---
 
+## 2026.08.11.2
+
+### Fixed
+
+- **Daily uptime post is pinned to 00:05 Europe/London again, wherever the host is.**
+  The digest had drifted to 05:05 BST after the host came back from a `UTC-5` trip: launchd's
+  `StartCalendarInterval` fires on the Mac's *local* clock and resolves that offset once, when the
+  job is bootstrapped — it does not re-resolve when the machine's timezone later changes. The agent
+  had been bootstrapped at login on `America/New_York` (Jul 22) and the timezone moved to
+  `Europe/London` afterwards (Jul 25), so `Hour 0` kept meaning midnight in Boston.
+  The agent now ticks at `:05/:20/:35/:50` past every hour and the new `scripts/uptime-tick.sh`
+  decides in London time whether the post is due, recording the last London day posted in
+  `bedrock-data/monitoring/uptime-daily.stamp`. Every real UTC offset is a whole multiple of 15
+  minutes, so one of those four ticks always lands on the real `HH:05` — the post is at 00:05
+  London on the nose, not merely within 15 minutes of it. The graph contents were never affected
+  (`uptime_graph.py` already resolves its window with an explicit `Europe/London` zoneinfo).
+  Bonus: a digest missed because the Mac was asleep at UK midnight now goes out on the first tick
+  after it wakes, instead of being skipped.
+
+- **`events.csv` / `commands.csv` are read and written as UK wall-clock everywhere.**
+  Those two files are stamped from the bedrock container's log prefix, and that container is pinned
+  `TZ=Europe/London` — but several host-side scripts treated the stamps as "whatever this Mac is set
+  to", which stopped being true the moment the Mac travelled. Fixed in one pass:
+  - `chat-bot.py` stamped its Discord command rows with the host's `datetime.now()`, interleaving two
+    different clocks inside a single CSV. It now writes `Europe/London`, like the in-game rows.
+  - `digest.sh` picked the command-audit rows by the **host's** day, so abroad it selected the wrong
+    day outright. Now the London day.
+  - `doctor.sh` built its "last hour" cutoff from the host clock and string-compared it against
+    UK-stamped rows — abroad that swept an entirely wrong slice of the day. Now London, and the
+    report header is London too so it agrees with the times printed beneath it.
+  - `reconcile.sh` parsed those stamps with host-local `date -j`, putting every epoch out by the
+    travel offset and moving the `MAX_AGE_H` recent/old boundary with it. Now parsed as London.
+- **Uptime graph counted joins/leaves an hour early for the whole of BST.** `uptime_graph.py` read
+  `events.csv` as UTC (`replace(tzinfo=timezone.utc)`) when it is really London wall-clock, which
+  dragged the wrong events across the window edges at midnight. Reading the London day 2026-06-25
+  went from a wrong `10 joins / 10 leaves` to the correct `11 joins / 8 leaves`. `health.csv` was
+  never affected — those stamps are genuine ISO `…Z` UTC and are still read as UTC.
+
+---
+
 ## 2026.08.11.1
 
 ### Fixed
