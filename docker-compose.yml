@@ -42,6 +42,10 @@ services:
         ipv4_address: 172.20.0.10
     stdin_open: true             # itzg image expects -i
     tty: true                    # ...and -t, so you can attach to the server console
+    init: true                   # tini as PID 1: forwards signals + reaps zombies. Without it,
+                                 # box64 dying mid-stop (e.g. during an AutoCompaction pass) left
+                                 # an unkillable zombie the entrypoint never reaped — `docker stop`
+                                 # then hung to the timeout SIGKILL and `down` errored (2026-08-11).
     restart: unless-stopped
     # Self-healing opt-in: the mc-autoheal service `docker restart`s this container when its
     # HEALTH goes unhealthy. This is the ONLY thing that recovers the box64 "hung but running"

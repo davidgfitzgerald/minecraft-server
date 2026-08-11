@@ -90,7 +90,27 @@ down MSG="":
     # (hc.io still goes down on its own once pings stop — that's the truthful signal we want)
     echo "→ stopping monitor + bridge ..."
     docker compose stop monitor bridge 2>/dev/null || true
-    docker compose down
+    docker compose down || true
+    # Verify the stack is REALLY gone before declaring victory (there's no `set -e` here, so a
+    # failed `down` used to fall through to the ✅ line). A wedged container — e.g. box64 dying
+    # mid-stop and leaving a zombie no PID 1 reaped (2026-08-11) — errors out of `down` after
+    # the stop-timeout SIGKILL, leaving the container + network behind. By then the process is
+    # dead, so a sweep of `docker rm -f` + a second `down` (clears the project network) fixes it.
+    stack_left() { docker ps -a --format '{{{{.Names}}' | grep -xE 'bedrock|playit|mc-monitor|mc-bridge|mc-autoheal' || true; }
+    left="$(stack_left)"
+    for _try in 1 2 3; do
+      [ -z "$left" ] && break
+      echo "⚠️  still present after down: $(echo "$left" | tr '\n' ' ')— sweeping (attempt $_try/3) ..."
+      sleep 5    # give the daemon a beat: a zombie-wedged container needs its stop-timeout SIGKILL to land
+      echo "$left" | xargs -n1 docker rm -f 2>/dev/null || true
+      docker compose down 2>/dev/null || true
+      left="$(stack_left)"
+    done
+    if [ -n "$left" ]; then
+      echo "❌ down INCOMPLETE — still present: $(echo "$left" | tr '\n' ' ')"
+      echo "   worst case: restart OrbStack/Docker, then re-run: just down"
+      exit 1
+    fi
     # mark this as an intentional stop so the NEXT start (up/restart/recreate) announces the return
     mkdir -p "$(dirname "{{maint_flag}}")"
     printf 'down_at=%s\nmsg=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$MSG" > "{{maint_flag}}"
